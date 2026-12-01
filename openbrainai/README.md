@@ -1,14 +1,34 @@
 # OpenBrainAI
 
-A floating bubble that answers questions about anything on your screen, via voice or a selected region, using the Claude API.
+A floating bubble that answers questions about anything on your screen, via voice or a selected region, using **your own API key from any provider** — free or paid.
+
+## Supported providers
+
+| Provider | Free option? | Notes |
+|---|---|---|
+| Google Gemini | Yes (AI Studio free tier) | Easiest free start |
+| Groq | Yes (free tier) | Fast, Llama 4 vision models |
+| OpenRouter | Yes (`:free` models) | One key, hundreds of models |
+| Mistral | Yes (free tier) | |
+| Ollama (local) | Fully free | No key; run `OLLAMA_ORIGINS=chrome-extension://* ollama serve` |
+| Anthropic (Claude) | No | |
+| OpenAI | No | |
+| Custom (OpenAI-compatible) | Depends | Together, DeepSeek, xAI, LM Studio, vLLM… give a base URL, key and model |
+
+The model **must accept images** (screenshots are sent as images). Model names are editable in settings — defaults are just suggestions. Free-tier limits and model IDs change, so check the provider's docs if a request is rejected.
+
+### Adding a provider
+
+If it speaks the OpenAI chat format, add one entry to `providers.js` — no other code changes needed.
 
 ## Load it
 
 1. Open `chrome://extensions`
 2. Turn on **Developer mode** (top right)
 3. Click **Load unpacked** and select this folder
-4. Click the OpenBrainAI icon in the toolbar and paste an Anthropic API key (get one at console.anthropic.com), then **Save**
+4. Click the OpenBrainAI icon in the toolbar, choose **Google Gemini (free tier)**, paste an API key from [Google AI Studio](https://aistudio.google.com/apikey), then **Save**. The default vision model is `gemini-3.5-flash-lite`.
 5. Open any normal webpage (not a `chrome://` page — extensions can't run there) — the bubble should appear bottom-right
+6. Choose **What's on my screen** for an automatic screenshot analysis without microphone access. Use the floater or follow-up microphone only when you want to ask by voice. Close the assistant with the × button or **Ctrl+Shift+Q**.
 
 ## One deliberate change from the original spec
 
@@ -30,4 +50,4 @@ Reason: `chrome.tabs.captureVisibleTab` requires either the `<all_urls>` host pe
 
 - `captureVisibleTab` only grabs the visible viewport, not the full scrollable page.
 - Voice permission is granted per-website by Chrome, not once for the extension — expect a mic prompt the first time you use it on each new site.
-- The Claude model is set to `claude-sonnet-4-6` in `background.js` — change `CLAUDE_MODEL` there if you'd rather use a different one.
+- Models are chosen per provider in the settings popup (not hardcoded). Existing installs with a saved Anthropic key are migrated automatically.

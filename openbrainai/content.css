@@ -65,7 +65,7 @@
 }
 
 #obai-bubble:hover,
-#obai-bubble:focus-visible,
+#obai-bubble .obai-bubble-toggle:focus-visible,
 #obai-bubble.obai-active,
 #obai-bubble.obai-listening,
 #obai-bubble.obai-thinking {
@@ -86,12 +86,14 @@
   box-shadow: 0 10px 24px rgba(6, 11, 23, 0.6), 0 0 0 2px rgba(255, 143, 107, 0.28);
 }
 
-#obai-bubble:focus-visible,
+.obai-bubble-toggle:focus-visible,
 .obai-option-btn:focus-visible,
 .obai-close-btn:focus-visible,
 .obai-followup-send:focus-visible,
+.obai-followup-mic:focus-visible,
 .obai-change-btn:focus-visible,
 .obai-save-btn:focus-visible,
+#obai-floater-mic:focus-visible,
 #obai-region-input:focus-visible,
 .obai-followup-input:focus-visible,
 .obai-ask-btn:focus-visible {
@@ -104,6 +106,46 @@
   height: 23px;
   display: block;
   pointer-events: none;
+}
+
+#obai-bubble .obai-bubble-toggle {
+  all: initial;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+}
+
+#obai-floater-mic {
+  all: initial;
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 143, 107, 0.6);
+  border-radius: 50%;
+  background: #182235;
+  color: #edf3ff;
+  box-shadow: 0 3px 8px rgba(4, 9, 18, 0.5);
+  cursor: pointer;
+}
+
+#obai-floater-mic:hover {
+  background: #293a55;
 }
 
 #obai-bubble .obai-mark-base {
@@ -164,6 +206,22 @@
 #obai-panel {
   width: 270px;
   padding: 8px;
+}
+
+.obai-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 6px 12px;
+}
+
+.obai-panel-title {
+  color: #d7e3fb;
+  font-family: var(--obai-font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
 }
 
 .obai-option-btn {
@@ -238,6 +296,96 @@
   background: rgba(255, 143, 107, 0.1);
   border-color: rgba(255, 143, 107, 0.28);
   color: var(--obai-text);
+}
+
+.obai-option-btn svg {
+  display: block;
+  flex: none;
+  fill: none;
+  color: inherit;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.obai-option-btn svg path,
+.obai-option-btn svg rect,
+.obai-option-btn svg circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.obai-icon-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: inherit;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+}
+
+.obai-icon-mic {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 20px;
+  color: inherit;
+}
+
+.obai-icon-mic::before {
+  position: absolute;
+  top: 1px;
+  left: 6px;
+  width: 6px;
+  height: 10px;
+  border: 1.7px solid currentColor;
+  border-radius: 5px;
+  content: "";
+}
+
+.obai-icon-mic::after {
+  position: absolute;
+  top: 5px;
+  left: 3px;
+  width: 12px;
+  height: 8px;
+  border: 1.7px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 0 0 8px 8px;
+  content: "";
+}
+
+.obai-icon-mic i {
+  position: absolute;
+  top: 13px;
+  left: 8px;
+  width: 2px;
+  height: 3px;
+  color: inherit;
+  background: currentColor;
+}
+
+.obai-icon-mic i::after {
+  position: absolute;
+  bottom: -2px;
+  left: -3px;
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
+}
+
+#obai-floater-mic .obai-icon-mic {
+  transform: scale(0.75);
 }
 
 .obai-question-block {
@@ -365,6 +513,7 @@
 }
 
 .obai-followup-send,
+.obai-followup-mic,
 .obai-ask-btn {
   border: 1px solid transparent;
   border-radius: 8px;
@@ -380,6 +529,29 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.obai-followup-mic {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border-color: #3a4d6e;
+  color: var(--obai-text-dim);
+}
+
+.obai-followup-mic:hover,
+.obai-followup-mic:focus-visible {
+  background: rgba(255, 143, 107, 0.1);
+  border-color: rgba(255, 143, 107, 0.42);
+  color: var(--obai-text);
+}
+
+.obai-followup-mic:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .obai-followup-send svg {

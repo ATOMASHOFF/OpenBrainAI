@@ -15,6 +15,7 @@
   const DRAG_THRESHOLD = 4;
   const STORAGE_POSITION_KEY = "obaiBubblePosition";
   const DEFAULT_REGION_PROMPT = "Describe what's shown in this image in plain terms.";
+  const DEFAULT_SCREEN_PROMPT = "Describe what's visible on this webpage and summarize its main purpose and key information.";
 
   let bubbleEl = null;
   let panelEl = null;
@@ -27,9 +28,13 @@
 
   let lastCaptureDataUrl = null;
   let lastQuestionText = "";
+  let answerRequestId = 0;
+  let closeGeneration = 0;
 
   let bubbleMode = "idle"; // idle | active | listening | thinking
   let stopListeningFeedback = null;
+  let listeningFeedbackPromise = null;
+  let cancelActiveVoice = null;
 
   const ICON_BUBBLE = `
     <svg class="obai-mark" viewBox="0 0 24 24" aria-hidden="true" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -44,10 +49,12 @@
       <circle class="obai-mark-ring" cx="12" cy="12" r="9"/>
     </svg>`;
 
-  const ICON_MIC = `
+  const ICON_MIC = `<span class="obai-icon-mic" aria-hidden="true"><i></i></span>`;
+
+  const ICON_SCREEN = `
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-      <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor"/>
-      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor"/>
+      <rect x="3" y="4" width="18" height="14" rx="2" stroke="currentColor"/>
+      <path d="M8 21h8M12 18v3" stroke="currentColor"/>
     </svg>`;
 
   const ICON_REGION = `
@@ -62,10 +69,7 @@
       <circle cx="12" cy="12" r="2.6" stroke="currentColor"/>
     </svg>`;
 
-  const ICON_CLOSE = `
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-      <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-    </svg>`;
+  const ICON_CLOSE = `<span class="obai-icon-close" aria-hidden="true">×</span>`;
 
   const ICON_SEND = `
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -89,7 +93,7 @@
   }
 
   function requestClaude(dataUrl, prompt) {
-    return sendMessage({ type: "OBAI_CALL_CLAUDE", dataUrl, prompt });
+    return sendMessage({ type: "OBAI_CALL_AI", dataUrl, prompt });
   }
 
   function clamp(value, min, max) {
@@ -151,21 +155,26 @@
   function createBubble(initialPos) {
     const bubble = document.createElement("div");
     bubble.id = "obai-bubble";
-    bubble.setAttribute("role", "button");
-    bubble.setAttribute("tabindex", "0");
-    bubble.setAttribute("aria-label", "Open OpenBrainAI");
+    bubble.setAttribute("role", "group");
+    bubble.setAttribute("aria-label", "OpenBrainAI controls");
     bubble.style.left = `${initialPos.left}px`;
     bubble.style.top = `${initialPos.top}px`;
-    bubble.innerHTML = ICON_BUBBLE;
+    bubble.innerHTML = `<button type="button" class="obai-bubble-toggle" aria-label="Open OpenBrainAI">${ICON_BUBBLE}</button><button type="button" id="obai-floater-mic" aria-label="Ask with voice">${ICON_MIC}</button>`;
 
     bubble.addEventListener("pointerdown", onBubblePointerDown);
-    bubble.addEventListener("keydown", (e) => {
+    bubble.querySelector(".obai-bubble-toggle").addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         togglePanel();
       }
     });
-
+    const floaterMic = bubble.querySelector("#obai-floater-mic");
+    floaterMic.addEventListener("pointerdown", (e) => e.stopPropagation());
+    floaterMic.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      startVoiceCapture();
+    });
     document.documentElement.appendChild(bubble);
     requestAnimationFrame(() => bubble.classList.add("obai-ready"));
     return bubble;
@@ -256,8 +265,12 @@
     const panel = document.createElement("div");
     panel.id = "obai-panel";
     panel.innerHTML = `
-      <button type="button" class="obai-option-btn" id="obai-mic-btn" aria-label="Ask about what's on my screen with voice">
-        ${ICON_MIC}<span>What's on my screen</span>
+      <div class="obai-panel-header">
+        <span class="obai-panel-title">OpenBrainAI</span>
+        <button type="button" class="obai-close-btn" id="obai-panel-close" aria-label="Close OpenBrainAI menu">${ICON_CLOSE}</button>
+      </div>
+      <button type="button" class="obai-option-btn" id="obai-screen-btn" aria-label="Describe what's on my screen">
+        ${ICON_SCREEN}<span>What's on my screen</span>
       </button>
       <button type="button" class="obai-option-btn" id="obai-region-btn" aria-label="Select a region of the page">
         ${ICON_REGION}<span>Select region</span>
@@ -268,9 +281,9 @@
     `;
     document.documentElement.appendChild(panel);
 
-    panel.querySelector("#obai-mic-btn").addEventListener("click", () => {
-      closePanel();
-      startVoiceCapture();
+    panel.querySelector("#obai-panel-close").addEventListener("click", closeChat);
+    panel.querySelector("#obai-screen-btn").addEventListener("click", () => {
+      captureAndAskAboutScreen();
     });
     panel.querySelector("#obai-region-btn").addEventListener("click", () => {
       closePanel();
@@ -387,6 +400,17 @@
       return "Didn't catch that — try again.";
     }
 
+    if (m.includes("status 429") || m.includes("rate limit") || m.includes("quota")) {
+      return "Rate limit or quota reached on your provider — wait a bit or switch provider in settings.";
+    }
+
+    if (
+      m.includes("model") &&
+      (m.includes("not found") || m.includes("does not exist") || m.includes("not support") || m.includes("image") || m.includes("vision") || m.includes("status 404"))
+    ) {
+      return "That model isn't available or can't read images — change the model in settings.";
+    }
+
     if (
       m.includes("api key") ||
       m.includes("unauthorized") ||
@@ -450,13 +474,15 @@
         <input type="text" class="obai-followup-input" aria-label="Ask follow-up question" placeholder="Ask a follow-up" ${
           canFollowUp ? "" : "disabled"
         } />
+        <button type="button" class="obai-followup-mic" aria-label="Ask follow-up with voice" ${canFollowUp ? "" : "disabled"}>${ICON_MIC}</button>
         <button type="button" class="obai-followup-send" aria-label="Send follow-up" ${canFollowUp ? "" : "disabled"}>${ICON_SEND}</button>
       </div>
     `;
 
-    answerEl.querySelector(".obai-close-btn").addEventListener("click", closeAnswer);
+    answerEl.querySelector(".obai-close-btn").addEventListener("click", closeChat);
 
     const followupInput = answerEl.querySelector(".obai-followup-input");
+    const followupMic = answerEl.querySelector(".obai-followup-mic");
     const followupBtn = answerEl.querySelector(".obai-followup-send");
     const submitFollowUp = () => {
       const typed = followupInput.value.trim();
@@ -464,6 +490,7 @@
       followupInput.value = "";
       askWithImage(lastCaptureDataUrl, typed);
     };
+    followupMic.addEventListener("click", () => startVoiceCapture(true));
     followupBtn.addEventListener("click", submitFollowUp);
     followupInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") submitFollowUp();
@@ -479,16 +506,33 @@
     refreshBubbleMode();
   }
 
+  function closeChat() {
+    answerRequestId += 1;
+    closeGeneration += 1;
+    closePanel();
+    closeAnswer();
+    dismissRegionPrompt();
+    if (regionOverlayEl) {
+      regionOverlayEl.remove();
+      regionOverlayEl = null;
+    }
+    if (cancelActiveVoice) cancelActiveVoice();
+    bubbleMode = "idle";
+    refreshBubbleMode();
+  }
+
   async function askWithImage(dataUrl, prompt) {
     const trimmed = (prompt || "").trim();
     if (!dataUrl || !trimmed) return;
 
     lastCaptureDataUrl = dataUrl;
     lastQuestionText = trimmed;
+    const requestId = ++answerRequestId;
     setBubbleMode("thinking");
     renderAnswerState({ kind: "loading", question: trimmed });
 
     const result = await requestClaude(dataUrl, trimmed);
+    if (requestId !== answerRequestId) return;
     if (!result.ok) {
       setBubbleMode("active");
       renderAnswerState({ kind: "error", message: toProductError(result.error, "api"), question: trimmed });
@@ -497,6 +541,29 @@
 
     setBubbleMode("active");
     renderAnswerState({ kind: "result", text: result.text, question: trimmed });
+  }
+
+  async function captureAndAskAboutScreen() {
+    closePanel();
+    const generation = closeGeneration;
+    answerRequestId += 1;
+    lastCaptureDataUrl = null;
+    setBubbleMode("thinking");
+    renderAnswerState({ kind: "loading", question: DEFAULT_SCREEN_PROMPT });
+
+    const shot = await requestScreenshot();
+    if (generation !== closeGeneration) return;
+    if (!shot.ok) {
+      setBubbleMode("active");
+      renderAnswerState({
+        kind: "error",
+        message: toProductError(shot.error, "api"),
+        question: DEFAULT_SCREEN_PROMPT,
+      });
+      return;
+    }
+
+    await askWithImage(shot.dataUrl, DEFAULT_SCREEN_PROMPT);
   }
 
   async function startListeningFeedback() {
@@ -550,21 +617,30 @@
   }
 
   async function stopListeningVisualizer() {
+    if (listeningFeedbackPromise) {
+      await listeningFeedbackPromise;
+      listeningFeedbackPromise = null;
+    }
     if (!stopListeningFeedback) return;
+    const cleanup = stopListeningFeedback;
+    stopListeningFeedback = null;
     try {
-      await stopListeningFeedback();
+      await cleanup();
     } catch (_err) {
       // Ignore cleanup failures.
     }
-    stopListeningFeedback = null;
   }
 
-  async function startVoiceCapture() {
+  async function startVoiceCapture(isFollowUp) {
+    const generation = closeGeneration;
     const SpeechRecognition = window.webkitSpeechRecognition || window.SpeechRecognition;
+    closePanel();
     if (!SpeechRecognition) {
       renderAnswerState({ kind: "error", message: toProductError("unsupported browser", "voice") });
       return;
     }
+    if (isFollowUp && !lastCaptureDataUrl) return;
+    if (cancelActiveVoice) cancelActiveVoice();
 
     const recognition = new SpeechRecognition();
     recognition.continuous = false;
@@ -572,17 +648,38 @@
     recognition.lang = navigator.language || "en-US";
 
     setBubbleMode("listening");
-    renderAnswerState({ kind: "listening", question: "Listening for your question" });
+    renderAnswerState({ kind: "listening", question: isFollowUp ? "Listening for your follow-up" : "Listening for your question" });
 
     let finalized = false;
-    startListeningFeedback().then((cleanup) => {
+    const clearActiveRecognition = () => {
+      if (cancelActiveVoice === cancel) cancelActiveVoice = null;
+    };
+    const cancel = () => {
+      finalized = true;
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+      clearActiveRecognition();
+      try {
+        recognition.abort();
+      } catch (_err) {
+        // Recognition may already have stopped.
+      }
+      stopListeningVisualizer();
+      bubbleMode = "idle";
+      refreshBubbleMode();
+    };
+    cancelActiveVoice = cancel;
+    listeningFeedbackPromise = startListeningFeedback().then((cleanup) => {
       stopListeningFeedback = cleanup;
     });
 
     recognition.onresult = async (event) => {
       if (finalized) return;
       finalized = true;
+      clearActiveRecognition();
       await stopListeningVisualizer();
+      if (generation !== closeGeneration) return;
 
       const transcript = event.results && event.results[0] && event.results[0][0] ? event.results[0][0].transcript : "";
       const prompt = (transcript || "").trim();
@@ -592,27 +689,37 @@
         return;
       }
 
+      if (isFollowUp) {
+        await askWithImage(lastCaptureDataUrl, prompt);
+        return;
+      }
+
       const shot = await requestScreenshot();
+      if (generation !== closeGeneration) return;
       if (!shot.ok) {
         setBubbleMode("active");
         renderAnswerState({ kind: "error", message: toProductError(shot.error, "api"), question: prompt });
         return;
       }
-
       await askWithImage(shot.dataUrl, prompt);
     };
 
     recognition.onerror = async (event) => {
       if (finalized) return;
       finalized = true;
+      clearActiveRecognition();
       await stopListeningVisualizer();
+      if (generation !== closeGeneration) return;
       setBubbleMode("active");
       renderAnswerState({ kind: "error", message: toProductError(event.error || "voice error", "voice") });
     };
 
     recognition.onend = async () => {
+      clearActiveRecognition();
       await stopListeningVisualizer();
+      if (generation !== closeGeneration) return;
       if (!finalized) {
+        finalized = true;
         setBubbleMode("active");
         renderAnswerState({ kind: "error", message: "Didn't catch that — try again." });
       }
@@ -621,7 +728,10 @@
     try {
       recognition.start();
     } catch (_err) {
+      finalized = true;
+      clearActiveRecognition();
       await stopListeningVisualizer();
+      if (generation !== closeGeneration) return;
       setBubbleMode("active");
       renderAnswerState({ kind: "error", message: "Could not start voice input — try again." });
     }
@@ -774,10 +884,12 @@
   }
 
   async function captureAndCropRegion(rect, prompt) {
+    const generation = closeGeneration;
     setBubbleMode("thinking");
     renderAnswerState({ kind: "loading", question: prompt });
 
     const shot = await requestScreenshot();
+    if (generation !== closeGeneration) return;
     if (!shot.ok) {
       setBubbleMode("active");
       renderAnswerState({ kind: "error", message: toProductError(shot.error, "api"), question: prompt });
@@ -787,11 +899,16 @@
     let croppedDataUrl;
     try {
       const img = await loadImage(shot.dataUrl);
-      const dpr = window.devicePixelRatio || 1;
-      const sx = rect.x * dpr;
-      const sy = rect.y * dpr;
-      const sw = rect.width * dpr;
-      const sh = rect.height * dpr;
+      if (generation !== closeGeneration) return;
+      const scaleX = img.naturalWidth / window.innerWidth;
+      const scaleY = img.naturalHeight / window.innerHeight;
+      const sx = Math.max(0, Math.floor(rect.x * scaleX));
+      const sy = Math.max(0, Math.floor(rect.y * scaleY));
+      const right = Math.min(img.naturalWidth, Math.ceil((rect.x + rect.width) * scaleX));
+      const bottom = Math.min(img.naturalHeight, Math.ceil((rect.y + rect.height) * scaleY));
+      const sw = right - sx;
+      const sh = bottom - sy;
+      if (sw <= 0 || sh <= 0) throw new Error("Selection is outside the captured image.");
 
       const canvas = document.createElement("canvas");
       canvas.width = sw;
@@ -800,12 +917,13 @@
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
       croppedDataUrl = canvas.toDataURL("image/png");
     } catch (_err) {
+      if (generation !== closeGeneration) return;
       setBubbleMode("active");
       renderAnswerState({ kind: "error", message: "Couldn't process that selection — try again.", question: prompt });
       return;
     }
 
-    await askWithImage(croppedDataUrl, prompt);
+    if (generation === closeGeneration) await askWithImage(croppedDataUrl, prompt);
   }
 
   async function init() {
@@ -815,6 +933,13 @@
     answerEl = createAnswerCard();
     setBubblePulse(0.14);
     setBubbleMode("idle");
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "q") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeChat();
+      }
+    }, true);
   }
 
   init();

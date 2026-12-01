@@ -141,6 +141,34 @@
   a {
     color: #ffdacc;
   }
+  select, input[type="text"], input[type="url"] {
+    width: 100%;
+    box-sizing: border-box;
+    background: #0f1728;
+    border: 1px solid #3a4d6e;
+    border-radius: 8px;
+    padding: 9px 10px;
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+  select:focus-visible, input[type="text"]:focus-visible, input[type="url"]:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .field { margin-bottom: 10px; }
+  .badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #9ee7b0;
+    border: 1px solid rgba(158, 231, 176, 0.35);
+    border-radius: 999px;
+    padding: 1px 7px;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
   [hidden] {
     display: none !important;
   }
@@ -161,29 +189,38 @@
       </svg>
       OpenBrainAI
     </h1>
-    <p class="sub">Add your API key so OpenBrainAI can send your screenshot + prompt to Claude and return an answer.</p>
+    <p class="sub">Bring your own API key — Claude, OpenAI, Gemini, Groq, OpenRouter, Mistral, a local Ollama, or any OpenAI-compatible service.</p>
 
     <div class="card">
-      <div id="emptyState">
-        <label for="apiKey" class="label">Anthropic API key</label>
-        <input id="apiKey" type="password" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" />
-        <div class="button-row">
-          <button id="saveBtn" class="save-btn" type="button">Save key</button>
-          <span id="status" class="status" aria-live="polite"></span>
-        </div>
-        <p class="hint">Get a key from the <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">Anthropic Console</a>. Stored locally in <code>chrome.storage.local</code>.</p>
+      <div class="field">
+        <label for="provider" class="label">Provider</label>
+        <select id="provider"></select>
       </div>
 
-      <div id="savedState" hidden>
-        <span class="label">Saved key</span>
-        <span id="maskedKey" class="saved-key"></span>
-        <div class="button-row">
-          <button id="changeBtn" type="button" class="change-btn">Change</button>
-          <span id="savedStatus" class="status" aria-live="polite"></span>
-        </div>
+      <div class="field" id="keyField">
+        <label for="apiKey" class="label">API key</label>
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" />
       </div>
+
+      <div class="field" id="urlField" hidden>
+        <label for="baseUrl" class="label">Base URL</label>
+        <input id="baseUrl" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <div class="field">
+        <label for="model" class="label">Model</label>
+        <input id="model" type="text" list="modelList" autocomplete="off" spellcheck="false" />
+        <datalist id="modelList"></datalist>
+      </div>
+
+      <div class="button-row">
+        <button id="saveBtn" class="save-btn" type="button">Save</button>
+        <span id="status" class="status" aria-live="polite"></span>
+      </div>
+      <p class="hint" id="hint"></p>
     </div>
   </div>
+  <script src="providers.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
